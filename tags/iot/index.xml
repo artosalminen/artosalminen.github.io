@@ -6,7 +6,21 @@
     <description>Recent content in IoT on Arto&#39;s dev time by-products</description>
     <generator>Hugo -- gohugo.io</generator>
     <language>en</language>
-    <lastBuildDate>Thu, 05 Nov 2026 00:00:00 +0000</lastBuildDate><atom:link href="https://artosalminen.github.io/tags/iot/index.xml" rel="self" type="application/rss+xml" />
+    <lastBuildDate>Mon, 23 Nov 2026 00:00:00 +0000</lastBuildDate><atom:link href="https://artosalminen.github.io/tags/iot/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>How to build a remote temperature monitor with ESP32</title>
+      <link>https://artosalminen.github.io/posts/how-to-build-a-remote-temperature-monitor-with-esp32/</link>
+      <pubDate>Mon, 23 Nov 2026 00:00:00 +0000</pubDate>
+      
+      <guid>https://artosalminen.github.io/posts/how-to-build-a-remote-temperature-monitor-with-esp32/</guid>
+      <description>&lt;p&gt;There&amp;rsquo;s a garage I look after that sits empty most of the week. In winter the question is always the same: is it still warm in there, or did the heating fail? The garage has WiFi, but nothing else: no server, no port forwarding, no VPN, nothing that lets me connect in. I wanted two things:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;Anyone at the garage can open a page on their phone and see the current temperature and the last two weeks, without an app or a login.&lt;/li&gt;
+&lt;li&gt;I get the data in my own Home Assistant at home, with history and a Telegram alert if the monitor goes silent.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;The solution is an ESP32 with a DS18S20 sensor running ESPHome. The board serves a read-only page on the local network and pushes its readings out to &lt;a href=&#34;https://thingspeak.mathworks.com&#34;&gt;ThingSpeak&lt;/a&gt;, and Home Assistant reads them from there. All traffic is outgoing.&lt;/p&gt;</description>
+    </item>
+    
     <item>
       <title>How to monitor a car&#39;s 12 V battery in Home Assistant with ESP32</title>
       <link>https://artosalminen.github.io/posts/how-to-monitor-car-12v-battery-in-home-assistant-with-esp32/</link>
