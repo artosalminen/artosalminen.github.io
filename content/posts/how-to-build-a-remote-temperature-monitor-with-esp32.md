@@ -151,7 +151,7 @@ inline void restore_point(uint32_t t, float value) {
 Two things make it safe:
 
 - **It never overwrites what the board measured itself.** Restored points only fill empty slots or extend the history backwards. The minutes the board was really off stay as a gap in the chart.
-- **Nothing waits for it.** The page, the measurements and the uploads run normally the whole time, and the chart fills in as windows arrive. A failed request is retried three times, then that window is skipped. Covering all 14 days takes about nine minutes.
+- **Nothing waits for it.** The page, the measurements and the uploads run normally the whole time, and the chart fills in as windows arrive. A failed window is retried with backoff, from 20 seconds up to 5 minutes, and skipped only after 12 failures in a row. A window is accepted only if its whole response arrived. Covering all 14 days takes about ten minutes.
 
 The CSV timestamps are UTC. The board's time zone setting would make `mktime` interpret them as local time, so the parser converts the date to an epoch with a small `days_from_civil` function instead.
 
@@ -245,6 +245,8 @@ The explicit `from: "off"` matters: a restart while the monitor is silent goes `
 **The board doesn't enter flash mode by itself.** On my NodeMCU board the auto-reset circuit doesn't work, so the first USB flash failed with *"Wrong boot mode detected (0x13)"*. Hold BOOT while the flasher says `Connecting...` and release it when writing starts. After the first flash, updates go over WiFi.
 
 **`tempmon.local` "doesn't respond".** It did. The browser had quietly switched to `https://`, and the board serves only plain HTTP. Type `http://tempmon.local/` in full. Some Android phones don't resolve `.local` names at all, so a DHCP reservation and a QR code with the IP address on the box is the most reliable option.
+
+**`http_request` is asynchronous.** My first restore version assumed each request finishes before the next one starts. In current ESPHome they're queued and run one at a time, and the action returns before the reply arrives. After a real power cut, requests took longer than my 10-second timer, so the same window got queued twice and the next one was never fetched: the page showed a gap of several hours where ThingSpeak had 30 minutes. Worse, the growing queue starved the uploads until the board stopped responding. ESPHome also fires `on_response` for a body cut off by a timeout. The fix is one request in flight per job, a check that the response is complete (`response->is_read_complete()`), and retrying with backoff instead of skipping.
 
 **Windows path length.** ESPHome's ESP-IDF build failed with *"Unable to create file"* when the project sat in a deep temp folder. Same project, shorter path: no problem.
 
