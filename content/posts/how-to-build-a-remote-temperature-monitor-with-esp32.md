@@ -11,8 +11,9 @@ There's a garage I look after that sits empty most of the week. In winter the qu
 
 - Anyone at the garage can open a page on their phone and see the current temperature and the last two weeks, without an app or a login.
 - I get the data in my own Home Assistant at home, with history and a Telegram alert if the monitor goes silent.
+- The others who look after the garage get the temperature on their phones too, and an alert when it gets too cold. They don't have my Home Assistant.
 
-The solution is an ESP32 with a DS18S20 sensor running ESPHome. The board serves a read-only page on the local network and pushes its readings out to [ThingSpeak](https://thingspeak.mathworks.com), and Home Assistant reads them from there. All traffic is outgoing.
+The solution is an ESP32 with a DS18S20 sensor running ESPHome. The board serves a read-only page on the local network and pushes its readings out to [ThingSpeak](https://thingspeak.mathworks.com). Home Assistant and a small phone app read them from there. All traffic is outgoing.
 
 Full source: [github.com/artosalminen/esp32-remote-temperature-monitor](https://github.com/artosalminen/esp32-remote-temperature-monitor)
 
@@ -238,6 +239,78 @@ actions:
 
 The explicit `from: "off"` matters: a restart while the monitor is silent goes `on → unavailable → on`, and that shouldn't send a second alert.
 
+## A phone app for everyone else
+
+Home Assistant covers me, but the garage has other people looking after it, and I'm not handing out Home Assistant accounts. They needed the same page as in the garage, from anywhere, and an alert when it gets too cold. Everyone has a different idea of "too cold", so each person sets their own limits.
+
+That's a [Progressive Web App](https://web.dev/explore/progressive-web-apps): a static web page that can be installed on the phone's home screen and show notifications. The channel is public and ThingSpeak's API sends `Access-Control-Allow-Origin: *`, so the phone can read it directly. There's no server of my own, no accounts and nothing to administer. It's at [slmnn.fi/tempmon](/tempmon).
+
+![The phone app: current temperature, chart with the user's own limit lines, and the alert settings with their status](/images/how-to-build-a-remote-temperature-monitor-with-esp32/pwa.png)
+
+It looks like the board's own page, with the same chart code, plus 30- and 90-day ranges, the WiFi signal and the user's limits drawn on the chart. The 24-hour view uses the raw two-minute points. Longer ranges let ThingSpeak average on its side, so even 90 days is about 500 points:
+
+```
+https://api.thingspeak.com/channels/<id>/fields/1.json?days=90&average=240
+```
+
+Reads from a public channel don't count toward ThingSpeak's message limit. An open app still only asks for what's new since its last request, so it's a few small requests every two minutes.
+
+### Alerts without a server
+
+The settings (low limit, high limit, "no data for N minutes", and whether to say when things are back to normal) are stored only on the phone. They're in IndexedDB rather than `localStorage`, because the service worker has to read them and service workers can't use `localStorage`.
+
+The hard part is checking while the app is closed. The reliable way is Web Push: a server watches the data and pushes a message to each phone. That's exactly the server I didn't want to run. Without one, the only option is [Periodic Background Sync](https://developer.mozilla.org/docs/Web/API/Web_Periodic_Background_Synchronization_API): the app asks the browser to wake its service worker now and then.
+
+```js
+// page, after the user turns alerts on
+await reg.periodicSync.register('tempmon-check', { minInterval: 15 * 60e3 });
+
+// service worker
+self.addEventListener('periodicsync', (e) => {
+  if (e.tag === 'tempmon-check') e.waitUntil(Tempmon.check('background'));
+});
+```
+
+`minInterval` is only a wish. Chrome decides how often to run it based on how much the app is used and on battery saving, and in practice it's every hour or every few hours. So a check could easily miss a short dip in between. Instead of looking at only the newest value, each check fetches every point measured since the previous check, and alerts if any of them crossed a limit:
+
+```js
+const pts = await fetchSeries({ start: state.seen + 1000 });  // everything since last check
+const min = pts.reduce((a, p) => (p[1] < a[1] ? p : a));
+if (state.low !== 'alert' && min[1] < settings.low) {
+  notify('low', 'Low temperature: ' + fmt(min[1]), 'Below your limit at ' + clock(min[0]) + '.');
+  state.low = 'alert';
+}
+```
+
+The alert can come late, but it does come. "Back to normal" needs the value to come back inside the limit by a hysteresis margin, half a degree by default, so a temperature hovering at the limit doesn't send a notification every check.
+
+The catch is that only Chromium browsers support Periodic Background Sync:
+
+| Phone | App open | App closed |
+|---|---|---|
+| Android, Chrome or Edge, app installed | every 2 min | yes, when the browser decides |
+| Android, not installed, or Firefox | every 2 min | no |
+| iPhone (Home Screen app) | every 2 min | no |
+
+Rather than let people trust an alert that will never come, the settings view shows on each phone whether notifications are allowed, whether background checks are active, and when the last background check ran. For "the heating has failed" that's good enough. For anything urgent, I still have Telegram.
+
+### Deploying it
+
+The app lives in the same repository as the firmware, in `pwa/`, and a GitHub Actions workflow publishes it to GitHub Pages. The channel ID isn't in the code. It's a repository variable that the workflow writes into the files when it publishes them:
+
+```yaml
+- name: Stage site
+  env:
+    CHANNEL: ${{ vars.THINGSPEAK_CHANNEL_ID }}
+  run: |
+    cp -R pwa/. _site/
+    sed -i "s/__THINGSPEAK_CHANNEL_ID__/$CHANNEL/" _site/core.js
+```
+
+That keeps the repository usable for anyone with their own channel. It doesn't hide anything: the browser calls ThingSpeak with the ID, so anyone can see it. The same goes for a private channel's read key, which is why the channel has to be public for this app. A static app can't keep a secret.
+
+GitHub Pages serves a project at `/<repo-name>/`, so the app's real address is the long repository name. A tiny redirect page in this blog's repository gives it the short `/tempmon` address. All the app's paths are relative, so it doesn't care where it's served from.
+
 ## Gotchas
 
 **GPIO12 doesn't boot with a pull-up.** See the hardware section. If your board boot-loops or reports a flash read error after you add the resistor, this is why.
@@ -248,8 +321,10 @@ The explicit `from: "off"` matters: a restart while the monitor is silent goes `
 
 **`http_request` is asynchronous.** My first restore version assumed each request finishes before the next one starts. In current ESPHome they're queued and run one at a time, and the action returns before the reply arrives. After a real power cut, requests took longer than my 10-second timer, so the same window got queued twice and the next one was never fetched: the page showed a gap of several hours where ThingSpeak had 30 minutes. Worse, the growing queue starved the uploads until the board stopped responding. ESPHome also fires `on_response` for a body cut off by a timeout. The fix is one request in flight per job, a check that the response is complete (`response->is_read_complete()`), and retrying with backoff instead of skipping.
 
+**iOS shows nothing until the app is on the Home Screen.** In Safari on an iPhone, `Notification` doesn't exist at all. Only after *Share → Add to Home Screen*, when the app is opened from there, can it ask for permission. The app detects this and says so instead of showing a button that doesn't work.
+
 **Windows path length.** ESPHome's ESP-IDF build failed with *"Unable to create file"* when the project sat in a deep temp folder. Same project, shorter path: no problem.
 
 ## Result
 
-Anyone in the garage can open the page and see the temperature and a two-week chart, and a power cut no longer erases it. I see the same data in Home Assistant at home, next to the rooms in our house, and Telegram tells me if the monitor stops reporting. The garage needs no server or open ports. Wiring, flashing and the Home Assistant setup are in the [repository](https://github.com/artosalminen/esp32-remote-temperature-monitor).
+Anyone in the garage can open the page and see the temperature and a two-week chart, and a power cut no longer erases it. I see the same data in Home Assistant at home, next to the rooms in our house, and Telegram tells me if the monitor stops reporting. Everyone else has the phone app, with their own limits and alerts. The garage needs no server or open ports, and neither does the app. Wiring, flashing, the Home Assistant setup and deploying your own copy of the app are in the [repository](https://github.com/artosalminen/esp32-remote-temperature-monitor).
