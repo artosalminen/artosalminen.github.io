@@ -17,8 +17,9 @@
 &lt;ul&gt;
 &lt;li&gt;Anyone at the garage can open a page on their phone and see the current temperature and the last two weeks, without an app or a login.&lt;/li&gt;
 &lt;li&gt;I get the data in my own Home Assistant at home, with history and a Telegram alert if the monitor goes silent.&lt;/li&gt;
+&lt;li&gt;The others who look after the garage get the temperature on their phones too, and an alert when it gets too cold. They don&amp;rsquo;t have my Home Assistant.&lt;/li&gt;
 &lt;/ul&gt;
-&lt;p&gt;The solution is an ESP32 with a DS18S20 sensor running ESPHome. The board serves a read-only page on the local network and pushes its readings out to &lt;a href=&#34;https://thingspeak.mathworks.com&#34;&gt;ThingSpeak&lt;/a&gt;, and Home Assistant reads them from there. All traffic is outgoing.&lt;/p&gt;</description>
+&lt;p&gt;The solution is an ESP32 with a DS18S20 sensor running ESPHome. The board serves a read-only page on the local network and pushes its readings out to &lt;a href=&#34;https://thingspeak.mathworks.com&#34;&gt;ThingSpeak&lt;/a&gt;. Home Assistant and a small phone app read them from there. All traffic is outgoing.&lt;/p&gt;</description>
     </item>
     
     <item>
